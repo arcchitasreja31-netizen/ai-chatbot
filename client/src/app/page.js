@@ -6,34 +6,86 @@ import { io } from "socket.io-client";
 const API = "http://localhost:5000";
 
 const icons = {
-  career: "💼", finance: "💰", health: "❤️", study: "📚",
-  general: "🤖", coding: "💻", interview: "🎯", travel: "✈️",
-  language: "🌍", fitness: "🏋️", food: "🍳", creative: "🎨",
-  productivity: "⚡", startup: "🚀", quiz: "🧠"
+  career: "💼",
+  finance: "💰",
+  health: "❤️",
+  study: "📚",
+  general: "🤖",
+  coding: "💻",
+  interview: "🎯",
+  travel: "✈️",
+  language: "🌍",
+  fitness: "🏋️",
+  food: "🍳",
+  creative: "🎨",
+  productivity: "⚡",
+  startup: "🚀",
+  quiz: "🧠"
 };
+
+const availableInterests = [
+  "Java",
+  "Python",
+  "C",
+  "C++",
+  "DSA",
+  "AI/ML",
+  "Generative AI",
+  "Web Development",
+  "App Development",
+  "Data Science",
+  "Cybersecurity",
+  "Cloud Computing",
+  "Communication",
+  "Interview Preparation",
+  "Entrepreneurship"
+];
 
 export default function Home() {
   const [token, setToken] = useState("");
   const [user, setUser] = useState(null);
+
   const [mode, setMode] = useState("login");
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+
   const [bots, setBots] = useState([]);
   const [sessions, setSessions] = useState([]);
+
   const [selectedBot, setSelectedBot] = useState(null);
   const [activeSession, setActiveSession] = useState(null);
+
   const [messages, setMessages] = useState([]);
   const [input, setInput] = useState("");
+
   const [loading, setLoading] = useState(false);
   const [busy, setBusy] = useState(false);
+
   const [error, setError] = useState("");
   const [search, setSearch] = useState("");
+
+  // Personalization settings
+  const [showSettings, setShowSettings] = useState(false);
+
+  // Admin dashboard
+  const [showAdminDashboard, setShowAdminDashboard] = useState(false);
+  const [adminStats, setAdminStats] = useState(null);
+  const [loadingAdminStats, setLoadingAdminStats] = useState(false);
+
+  const [preferences, setPreferences] = useState({
+    preferredLanguage: "English",
+    responseStyle: "Simple",
+    interests: []
+  });
+
+  const [savingPreferences, setSavingPreferences] = useState(false);
+  const [loadingPreferences, setLoadingPreferences] = useState(false);
 
   const socketRef = useRef(null);
   const activeSessionRef = useRef(null);
 
-  // Keep the active session ID available to the Socket.IO listener
+  // Keep active session ID available to Socket.IO
   useEffect(() => {
     activeSessionRef.current = activeSession?._id || null;
   }, [activeSession]);
@@ -56,10 +108,11 @@ export default function Home() {
     }
   }, []);
 
-  // Load conversations
+  // Load user data after authentication
   useEffect(() => {
     if (token) {
       loadSessions();
+      loadPreferences();
     }
   }, [token]);
 
@@ -78,7 +131,6 @@ export default function Home() {
     socket.on("connect", () => {
       console.log("Socket.IO connected:", socket.id);
 
-      // Rejoin the active session after reconnection
       if (activeSessionRef.current) {
         socket.emit("join-session", activeSessionRef.current);
       }
@@ -137,7 +189,7 @@ export default function Home() {
     };
   }, [token]);
 
-  // Join the selected chat session
+  // Join selected chat session
   useEffect(() => {
     if (!token || !activeSession?._id) return;
 
@@ -146,6 +198,7 @@ export default function Home() {
     }
   }, [token, activeSession]);
 
+  // Load chatbots
   async function loadBots() {
     try {
       const response = await fetch(`${API}/api/bots`);
@@ -157,6 +210,7 @@ export default function Home() {
     }
   }
 
+  // Load conversations
   async function loadSessions() {
     try {
       const response = await fetch(`${API}/api/chats`, {
@@ -173,8 +227,105 @@ export default function Home() {
     }
   }
 
+  // Load personalization preferences
+  async function loadPreferences() {
+    setLoadingPreferences(true);
+
+    try {
+      const response = await fetch(`${API}/api/preferences`, {
+        headers: {
+          Authorization: `Bearer ${token}`
+        }
+      });
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(data.message || "Could not load preferences.");
+      }
+
+      setPreferences({
+        preferredLanguage: data.preferredLanguage || "English",
+        responseStyle: data.responseStyle || "Simple",
+        interests: data.interests || []
+      });
+
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setLoadingPreferences(false);
+    }
+  }
+
+  // Save personalization preferences
+  async function savePreferences() {
+    setSavingPreferences(true);
+    setError("");
+
+    try {
+      const response = await fetch(`${API}/api/preferences`, {
+        method: "PUT",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`
+        },
+        body: JSON.stringify(preferences)
+      });
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(data.message || "Could not save preferences.");
+      }
+
+      setPreferences(data.preferences);
+
+      // Update locally stored user preferences
+      const updatedUser = {
+        ...user,
+        preferences: data.preferences
+      };
+
+      setUser(updatedUser);
+      localStorage.setItem("ai_user", JSON.stringify(updatedUser));
+
+      setShowSettings(false);
+
+      alert("Your preferences have been saved successfully!");
+
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setSavingPreferences(false);
+    }
+  }
+
+  // Update individual preference
+  function updatePreference(field, value) {
+    setPreferences(prev => ({
+      ...prev,
+      [field]: value
+    }));
+  }
+
+  // Add or remove interests
+  function toggleInterest(interest) {
+    setPreferences(prev => {
+      const exists = prev.interests.includes(interest);
+
+      return {
+        ...prev,
+        interests: exists
+          ? prev.interests.filter(item => item !== interest)
+          : [...prev.interests, interest]
+      };
+    });
+  }
+
+  // Authentication
   async function authenticate(e) {
     e.preventDefault();
+
     setLoading(true);
     setError("");
 
@@ -219,6 +370,7 @@ export default function Home() {
     }
   }
 
+  // Logout
   function logout() {
     socketRef.current?.disconnect();
     socketRef.current = null;
@@ -228,15 +380,23 @@ export default function Home() {
 
     setToken("");
     setUser(null);
+
     setSelectedBot(null);
     setActiveSession(null);
     activeSessionRef.current = null;
+
     setMessages([]);
     setSessions([]);
     setInput("");
+
+    setShowSettings(false);
+    setShowAdminDashboard(false);
+    setAdminStats(null);
+    setLoadingAdminStats(false);
     setError("");
   }
 
+  // Start new chat
   async function startChat(bot) {
     setBusy(true);
     setError("");
@@ -261,7 +421,9 @@ export default function Home() {
 
       setSelectedBot(bot);
       setActiveSession(data);
+
       activeSessionRef.current = data._id;
+
       setMessages([]);
       setInput("");
 
@@ -274,6 +436,7 @@ export default function Home() {
     }
   }
 
+  // Open existing chat
   async function openChat(session) {
     setBusy(true);
     setError("");
@@ -296,6 +459,7 @@ export default function Home() {
 
       setActiveSession(session);
       activeSessionRef.current = session._id;
+
       setSelectedBot(session.botId);
       setMessages(data);
       setInput("");
@@ -307,6 +471,7 @@ export default function Home() {
     }
   }
 
+  // Send message to AI
   async function sendMessage(e) {
     e.preventDefault();
 
@@ -317,7 +482,7 @@ export default function Home() {
 
     setInput("");
 
-    // Display the user's message immediately
+    // Display user's message immediately
     setMessages(prev => [
       ...prev,
       {
@@ -351,7 +516,7 @@ export default function Home() {
         throw new Error(data.message || "AI response failed.");
       }
 
-      // Display the AI response without duplicating socket messages
+      // Avoid duplicate assistant messages
       setMessages(prev => {
         const assistantMessage = data.messages?.find(
           message => message.role === "assistant"
@@ -390,13 +555,40 @@ export default function Home() {
     }
   }
 
+  // Load admin analytics
+  async function loadAdminStats() {
+    setLoadingAdminStats(true);
+    setError("");
+
+    try {
+      const response = await fetch(`${API}/api/admin/stats`, {
+        headers: {
+          Authorization: `Bearer ${token}`
+        }
+      });
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(data.message || "Could not load admin analytics.");
+      }
+
+      setAdminStats(data);
+
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setLoadingAdminStats(false);
+    }
+  }
+  // Filter chatbots
   const filteredBots = bots.filter(bot =>
     `${bot.name} ${bot.description} ${bot.slug}`
       .toLowerCase()
       .includes(search.toLowerCase())
   );
 
-  // Login and registration
+  // Login and registration screen
   if (!token) {
     return (
       <main className="auth-page">
@@ -443,6 +635,7 @@ export default function Home() {
             {mode === "register" && (
               <label>
                 Your name
+
                 <input
                   value={name}
                   onChange={e => setName(e.target.value)}
@@ -454,6 +647,7 @@ export default function Home() {
 
             <label>
               Email address
+
               <input
                 type="email"
                 value={email}
@@ -465,6 +659,7 @@ export default function Home() {
 
             <label>
               Password
+
               <input
                 type="password"
                 value={password}
@@ -497,9 +692,13 @@ export default function Home() {
   // Main dashboard
   return (
     <main className="app-shell">
+
+      {/* Sidebar */}
       <aside className="sidebar">
+
         <div className="sidebar-brand">
           <span>✳</span>
+
           <div>
             MindSpace
             <small>AI WORKSPACE</small>
@@ -534,6 +733,26 @@ export default function Home() {
           ⌂ <span>Discover bots</span>
         </button>
 
+        <button
+          className="side-link"
+          onClick={() => setShowSettings(true)}
+        >
+          ⚙ <span>Personalization settings</span>
+        </button>
+
+        {user?.role === "admin" && (
+          <button
+            className="side-link"
+            onClick={() => {
+              setShowAdminDashboard(true);
+              setSelectedBot(null);
+              loadAdminStats();
+            }}
+          >
+            📊 <span>Admin Dashboard</span>
+          </button>
+        )}
+
         <p className="side-heading history-heading">
           RECENT CONVERSATIONS
         </p>
@@ -562,6 +781,7 @@ export default function Home() {
           )}
         </div>
 
+        {/* Profile */}
         <div className="profile-area">
           <div className="avatar">
             {user?.name?.charAt(0)?.toUpperCase() || "U"}
@@ -582,7 +802,9 @@ export default function Home() {
         </div>
       </aside>
 
+      {/* Main area */}
       <section className="main-area">
+
         <header className="topbar">
           <div>
             <span className="online-dot" />
@@ -603,8 +825,159 @@ export default function Home() {
           </div>
         )}
 
-        {!selectedBot ? (
+        {user?.role === "admin" && showAdminDashboard ? (
+          <div style={{ padding: "30px", overflowY: "auto", height: "100%" }}>
+            <div style={{
+              display: "flex",
+              justifyContent: "space-between",
+              alignItems: "center",
+              marginBottom: "25px"
+            }}>
+              <div>
+                <h1 style={{ fontSize: "28px", marginBottom: "6px" }}>
+                  Admin Dashboard
+                </h1>
+                <p style={{ opacity: 0.7 }}>
+                  Overview of your AI chatbot platform.
+                </p>
+              </div>
+
+              <button
+                onClick={loadAdminStats}
+                disabled={loadingAdminStats}
+                style={{
+                  padding: "11px 20px",
+                  borderRadius: "10px",
+                  border: "none",
+                  cursor: "pointer"
+                }}
+              >
+                {loadingAdminStats ? "Refreshing..." : "↻ Refresh"}
+              </button>
+            </div>
+
+            {loadingAdminStats && !adminStats ? (
+              <p>Loading analytics...</p>
+            ) : adminStats ? (
+              <>
+                <div style={{
+                  display: "grid",
+                  gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))",
+                  gap: "18px",
+                  marginBottom: "30px"
+                }}>
+                  {[
+                    ["Total registered users", adminStats.analytics.totalUsers, "👥"],
+                    ["Total conversations", adminStats.analytics.totalSessions, "💬"],
+                    ["Total messages", adminStats.analytics.totalMessages, "✉️"],
+                    ["Active bots", adminStats.analytics.activeBots, "🤖"]
+                  ].map(([label, value, icon]) => (
+                    <div key={label} style={{
+                      padding: "22px",
+                      borderRadius: "16px",
+                      background: "var(--card-bg, #ffffff)",
+                      border: "1px solid var(--border-color, #e5e7eb)"
+                    }}>
+                      <div style={{ fontSize: "25px" }}>{icon}</div>
+                      <h2 style={{ fontSize: "28px", margin: "12px 0 5px" }}>
+                        {value}
+                      </h2>
+                      <p style={{ fontSize: "13px", opacity: 0.7 }}>
+                        {label}
+                      </p>
+                    </div>
+                  ))}
+                </div>
+
+                <div style={{
+                  display: "grid",
+                  gridTemplateColumns: "repeat(auto-fit, minmax(280px, 1fr))",
+                  gap: "20px"
+                }}>
+                  <div style={{
+                    padding: "20px",
+                    borderRadius: "16px",
+                    border: "1px solid var(--border-color, #e5e7eb)"
+                  }}>
+                    <h3 style={{ marginBottom: "18px" }}>👥 Recent Users</h3>
+
+                    {adminStats.recentUsers.length ? (
+                      adminStats.recentUsers.map(user => (
+                        <div key={user._id} style={{
+                          padding: "12px 0",
+                          borderBottom: "1px solid var(--border-color, #e5e7eb)"
+                        }}>
+                          <strong>{user.name}</strong>
+                          <p style={{ fontSize: "13px", opacity: 0.7 }}>
+                            {user.email}
+                          </p>
+                          <small>{user.role} · {new Date(user.createdAt).toLocaleDateString()}</small>
+                        </div>
+                      ))
+                    ) : (
+                      <p>No users found.</p>
+                    )}
+                  </div>
+
+                  <div style={{
+                    padding: "20px",
+                    borderRadius: "16px",
+                    border: "1px solid var(--border-color, #e5e7eb)"
+                  }}>
+                    <h3 style={{ marginBottom: "18px" }}>💬 Recent Conversations</h3>
+
+                    {adminStats.recentSessions.length ? (
+                      adminStats.recentSessions.map(session => (
+                        <div key={session._id} style={{
+                          padding: "12px 0",
+                          borderBottom: "1px solid var(--border-color, #e5e7eb)"
+                        }}>
+                          <strong>{session.title || "New Conversation"}</strong>
+                          <p style={{ fontSize: "13px", opacity: 0.7 }}>
+                            User: {session.userId?.name || "Unknown"}
+                          </p>
+                          <small>
+                            Bot: {session.botId?.name || "Unknown"} · {new Date(session.createdAt).toLocaleDateString()}
+                          </small>
+                        </div>
+                      ))
+                    ) : (
+                      <p>No conversations found.</p>
+                    )}
+                  </div>
+
+                  <div style={{
+                    padding: "20px",
+                    borderRadius: "16px",
+                    border: "1px solid var(--border-color, #e5e7eb)"
+                  }}>
+                    <h3 style={{ marginBottom: "18px" }}>🤖 Most Used Bots</h3>
+
+                    {adminStats.mostUsedBots.length ? (
+                      adminStats.mostUsedBots.map((bot, index) => (
+                        <div key={bot.slug || index} style={{
+                          display: "flex",
+                          justifyContent: "space-between",
+                          padding: "13px 0",
+                          borderBottom: "1px solid var(--border-color, #e5e7eb)"
+                        }}>
+                          <strong>{index + 1}. {bot.name}</strong>
+                          <span>{bot.totalChats} chats</span>
+                        </div>
+                      ))
+                    ) : (
+                      <p>No bot usage data found.</p>
+                    )}
+                  </div>
+                </div>
+              </>
+            ) : (
+              <p>Analytics are not available yet.</p>
+            )}
+          </div>
+        ) : !selectedBot ? (
           <div className="discovery">
+
             <div className="welcome-section">
               <p className="eyebrow">YOUR AI TEAM IS READY</p>
 
@@ -651,6 +1024,7 @@ export default function Home() {
                   </div>
 
                   <h3>{bot.name}</h3>
+
                   <p>{bot.description}</p>
 
                   <div className="bot-card-bottom">
@@ -667,8 +1041,12 @@ export default function Home() {
               </p>
             )}
           </div>
+
         ) : (
+
+          /* Chat interface */
           <div className="chat-layout">
+
             <div className="chat-heading">
               <button
                 className="back-button"
@@ -702,6 +1080,7 @@ export default function Home() {
             </div>
 
             <div className="messages-area">
+
               {messages.length === 0 && (
                 <div className="chat-welcome">
                   <span>{icons[selectedBot.slug] || "🤖"}</span>
@@ -754,6 +1133,7 @@ export default function Home() {
                   <span />
                   <span />
                   <span />
+
                   <small>{selectedBot.name} is thinking...</small>
                 </div>
               )}
@@ -779,6 +1159,340 @@ export default function Home() {
           </div>
         )}
       </section>
+
+      {/* PERSONALIZATION SETTINGS MODAL */}
+      {showSettings && (
+        <div
+          onClick={(e) => {
+            if (e.target === e.currentTarget) {
+              setShowSettings(false);
+            }
+          }}
+          style={{
+            position: "fixed",
+            inset: 0,
+            background: "rgba(15, 23, 42, 0.65)",
+            backdropFilter: "blur(6px)",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            zIndex: 1000,
+            padding: "20px"
+          }}
+        >
+          <div
+            style={{
+              background: "#ffffff",
+              color: "#202338",
+              width: "100%",
+              maxWidth: "600px",
+              maxHeight: "90vh",
+              overflowY: "auto",
+              borderRadius: "20px",
+              padding: "30px",
+              boxShadow: "0 25px 80px rgba(0,0,0,0.25)"
+            }}
+          >
+
+            {/* Modal heading */}
+            <div
+              style={{
+                display: "flex",
+                justifyContent: "space-between",
+                alignItems: "center",
+                marginBottom: "10px"
+              }}
+            >
+              <div>
+                <p
+                  style={{
+                    fontSize: "11px",
+                    letterSpacing: "2px",
+                    fontWeight: "700",
+                    color: "#8b5cf6",
+                    marginBottom: "8px"
+                  }}
+                >
+                  MAKE MINDSPACE YOURS
+                </p>
+
+                <h2 style={{ fontSize: "25px", margin: 0 }}>
+                  ⚙ Personalization
+                </h2>
+              </div>
+
+              <button
+                onClick={() => setShowSettings(false)}
+                style={{
+                  border: "none",
+                  background: "#f1f1f5",
+                  borderRadius: "50%",
+                  width: "36px",
+                  height: "36px",
+                  cursor: "pointer",
+                  fontSize: "20px"
+                }}
+              >
+                ×
+              </button>
+            </div>
+
+            <p
+              style={{
+                color: "#77788a",
+                fontSize: "14px",
+                marginBottom: "25px"
+              }}
+            >
+              Customize how your AI assistants communicate with you.
+            </p>
+
+            {loadingPreferences ? (
+              <p>Loading your preferences...</p>
+            ) : (
+              <>
+                {/* Language */}
+                <div style={{ marginBottom: "25px" }}>
+                  <label
+                    style={{
+                      display: "block",
+                      fontWeight: "700",
+                      marginBottom: "10px"
+                    }}
+                  >
+                    🌍 Preferred language
+                  </label>
+
+                  <select
+                    value={preferences.preferredLanguage}
+                    onChange={e =>
+                      updatePreference("preferredLanguage", e.target.value)
+                    }
+                    style={{
+                      width: "100%",
+                      padding: "13px",
+                      borderRadius: "10px",
+                      border: "1px solid #dedee8",
+                      background: "#fafaff",
+                      fontSize: "14px"
+                    }}
+                  >
+                    <option value="English">English</option>
+                    <option value="Telugu">Telugu</option>
+                    <option value="Hindi">Hindi</option>
+                    <option value="Tamil">Tamil</option>
+                    <option value="Kannada">Kannada</option>
+                    <option value="Malayalam">Malayalam</option>
+                  </select>
+                </div>
+
+                {/* Response style */}
+                <div style={{ marginBottom: "25px" }}>
+                  <label
+                    style={{
+                      display: "block",
+                      fontWeight: "700",
+                      marginBottom: "10px"
+                    }}
+                  >
+                    ✨ Response style
+                  </label>
+
+                  <div
+                    style={{
+                      display: "grid",
+                      gridTemplateColumns: "repeat(2, 1fr)",
+                      gap: "10px"
+                    }}
+                  >
+                    {[
+                      {
+                        value: "Simple",
+                        description: "Easy words and clear explanations",
+                        icon: "🌱"
+                      },
+                      {
+                        value: "Detailed",
+                        description: "In-depth explanations and examples",
+                        icon: "📖"
+                      },
+                      {
+                        value: "Professional",
+                        description: "Formal and structured responses",
+                        icon: "💼"
+                      },
+                      {
+                        value: "Friendly",
+                        description: "Casual and conversational responses",
+                        icon: "😊"
+                      }
+                    ].map(style => (
+                      <button
+                        key={style.value}
+                        type="button"
+                        onClick={() =>
+                          updatePreference("responseStyle", style.value)
+                        }
+                        style={{
+                          textAlign: "left",
+                          padding: "13px",
+                          borderRadius: "12px",
+                          border:
+                            preferences.responseStyle === style.value
+                              ? "2px solid #8b5cf6"
+                              : "1px solid #dedee8",
+                          background:
+                            preferences.responseStyle === style.value
+                              ? "#f4efff"
+                              : "#ffffff",
+                          cursor: "pointer"
+                        }}
+                      >
+                        <strong>
+                          {style.icon} {style.value}
+                        </strong>
+
+                        <p
+                          style={{
+                            fontSize: "11px",
+                            color: "#77788a",
+                            marginTop: "6px",
+                            lineHeight: "1.5"
+                          }}
+                        >
+                          {style.description}
+                        </p>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Interests */}
+                <div style={{ marginBottom: "25px" }}>
+                  <label
+                    style={{
+                      display: "block",
+                      fontWeight: "700",
+                      marginBottom: "8px"
+                    }}
+                  >
+                    🎯 Your interests
+                  </label>
+
+                  <p
+                    style={{
+                      color: "#77788a",
+                      fontSize: "12px",
+                      marginBottom: "13px"
+                    }}
+                  >
+                    Select topics you are interested in.
+                  </p>
+
+                  <div
+                    style={{
+                      display: "flex",
+                      flexWrap: "wrap",
+                      gap: "9px"
+                    }}
+                  >
+                    {availableInterests.map(interest => {
+                      const selected =
+                        preferences.interests.includes(interest);
+
+                      return (
+                        <button
+                          key={interest}
+                          type="button"
+                          onClick={() => toggleInterest(interest)}
+                          style={{
+                            padding: "9px 13px",
+                            borderRadius: "25px",
+                            border: selected
+                              ? "1px solid #8b5cf6"
+                              : "1px solid #dedee8",
+                            background: selected
+                              ? "#f0eaff"
+                              : "#ffffff",
+                            color: selected
+                              ? "#7138cf"
+                              : "#55566a",
+                            fontSize: "12px",
+                            fontWeight: selected ? "700" : "500",
+                            cursor: "pointer"
+                          }}
+                        >
+                          {selected ? "✓ " : "+ "}
+                          {interest}
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  <p
+                    style={{
+                      color: "#77788a",
+                      fontSize: "11px",
+                      marginTop: "12px"
+                    }}
+                  >
+                    {preferences.interests.length} interests selected
+                  </p>
+                </div>
+
+                {/* Save and cancel */}
+                <div
+                  style={{
+                    display: "flex",
+                    justifyContent: "flex-end",
+                    gap: "12px",
+                    marginTop: "30px"
+                  }}
+                >
+                  <button
+                    onClick={() => {
+                      setShowSettings(false);
+                      loadPreferences();
+                    }}
+                    style={{
+                      padding: "12px 20px",
+                      border: "1px solid #dedee8",
+                      borderRadius: "10px",
+                      background: "#ffffff",
+                      cursor: "pointer",
+                      fontWeight: "600"
+                    }}
+                  >
+                    Cancel
+                  </button>
+
+                  <button
+                    onClick={savePreferences}
+                    disabled={savingPreferences}
+                    style={{
+                      padding: "12px 22px",
+                      border: "none",
+                      borderRadius: "10px",
+                      background: "#7952d8",
+                      color: "#ffffff",
+                      cursor: savingPreferences ? "not-allowed" : "pointer",
+                      fontWeight: "700",
+                      opacity: savingPreferences ? 0.7 : 1
+                    }}
+                  >
+                    {savingPreferences
+                      ? "Saving..."
+                      : "Save preferences →"}
+                  </button>
+                </div>
+              </>
+            )}
+          </div>
+        </div>
+      )}
     </main>
   );
 }
+
+
+

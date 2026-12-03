@@ -397,3 +397,79 @@ button { cursor: pointer; }
   .new-conversation { font-size: 9px; }
   .message-bubble { max-width: 88%; }
 }
+
+/* =====================================
+   MINDSPACE - GLOBAL AI BACKGROUND
+===================================== */
+
+html {
+  min-height: 100%;
+}
+
+body {
+  min-height: 100vh;
+  background-image: url("/chatbot-background.webp");
+  background-position: center center;
+  background-size: cover;
+  background-repeat: no-repeat;
+  background-attachment: fixed;
+}
+
+/* Authentication page */
+.auth-page {
+  background: transparent;
+}
+
+/* Main application */
+.app-shell {
+  background: transparent;
+  min-height: 100vh;
+}
+
+.main-area {
+  background: rgba(255, 255, 255, 0.08);
+}
+
+/* Glass-effect sidebar */
+.sidebar {
+  background: rgba(255, 255, 255, 0.82);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+}
+
+/* Transparent top navigation */
+.topbar {
+  background: rgba(255, 255, 255, 0.82);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+}
+
+/* Bot cards */
+.bot-card {
+  background: rgba(255, 255, 255, 0.90);
+  backdrop-filter: blur(12px);
+}
+
+/* Search box */
+.search-box {
+  background: rgba(255, 255, 255, 0.92);
+}
+
+/* Chat composer */
+.composer {
+  background: rgba(255, 255, 255, 0.94);
+}
+
+/* Authentication card */
+.auth-card {
+  background: rgba(255, 255, 255, 0.91);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+}
+
+/* Smooth background experience */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: #a58ae8 transparent;
+}
+

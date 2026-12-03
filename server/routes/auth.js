@@ -31,15 +31,21 @@ router.post("/register", async (req, res) => {
         const user = await User.create({
             name: name.trim(),
             email: email.trim().toLowerCase(),
-            password: hashedPassword
+            password: hashedPassword,
+            role: "user"
         });
 
         res.status(201).json({
             message: "Registration successful!",
             userId: user._id
         });
+
     } catch (error) {
-        res.status(500).json({ message: "Registration failed." });
+        console.error("Registration error:", error.message);
+
+        res.status(500).json({
+            message: "Registration failed."
+        });
     }
 });
 
@@ -58,8 +64,12 @@ router.post("/login", async (req, res) => {
             });
         }
 
+        // Generate JWT token with user role
         const token = jwt.sign(
-            { userId: user._id },
+            {
+                userId: user._id,
+                role: user.role
+            },
             process.env.JWT_SECRET,
             { expiresIn: "1d" }
         );
@@ -70,11 +80,18 @@ router.post("/login", async (req, res) => {
             user: {
                 id: user._id,
                 name: user.name,
-                email: user.email
+                email: user.email,
+                role: user.role,
+                preferences: user.preferences
             }
         });
+
     } catch (error) {
-        res.status(500).json({ message: "Login failed." });
+        console.error("Login error:", error.message);
+
+        res.status(500).json({
+            message: "Login failed."
+        });
     }
 });
 

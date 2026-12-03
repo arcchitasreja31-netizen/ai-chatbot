@@ -1,8 +1,10 @@
 ﻿const express = require("express");
 const mongoose = require("mongoose");
 const protect = require("../middleware/auth");
+
 const Session = require("../models/Session");
 const Message = require("../models/Message");
+const User = require("../models/User");
 
 const router = express.Router();
 
@@ -26,6 +28,7 @@ router.post("/:id", protect, async (req, res) => {
             });
         }
 
+        // Find conversation and chatbot
         const session = await Session.findOne({
             _id: req.params.id,
             userId: req.userId
@@ -37,6 +40,54 @@ router.post("/:id", protect, async (req, res) => {
             });
         }
 
+        // Get user's personalization preferences
+        const user = await User.findById(req.userId)
+            .select("name preferences");
+
+        if (!user) {
+            return res.status(404).json({
+                message: "User not found."
+            });
+        }
+
+        const preferences = user.preferences || {};
+
+        const preferredLanguage =
+            preferences.preferredLanguage || "English";
+
+        const responseStyle =
+            preferences.responseStyle || "Simple";
+
+        const interests =
+            preferences.interests || [];
+
+        // Create personalized instructions
+        const personalization = `
+USER PERSONALIZATION:
+
+User name: ${user.name}
+
+Preferred language: ${preferredLanguage}
+
+Preferred response style: ${responseStyle}
+
+User interests: ${interests.length > 0
+                ? interests.join(", ")
+                : "Not specified"
+            }
+
+PERSONALIZATION RULES:
+
+1. Address the user naturally by their name when appropriate.
+2. Respond in the user's preferred language.
+3. Follow the selected response style.
+4. Use the user's interests when relevant.
+5. Keep responses clear and useful.
+6. Always follow your original chatbot role and responsibilities.
+7. Personalization must never override safety instructions or your original role.
+`;
+
+        // Get previous conversation messages
         const history = await Message.find({
             sessionId: session._id
         })
@@ -53,17 +104,20 @@ router.post("/:id", protect, async (req, res) => {
             parts: [{ text: content.trim() }]
         });
 
+        // Initialize Gemini
         const { GoogleGenAI } = await import("@google/genai");
 
         const ai = new GoogleGenAI({
             apiKey: process.env.GEMINI_API_KEY
         });
 
+        // Generate personalized AI response
         const response = await ai.models.generateContent({
             model: "gemini-3.5-flash-lite",
             contents,
             config: {
-                systemInstruction: session.botId.systemPrompt
+                systemInstruction:
+                    session.botId.systemPrompt + "\n\n" + personalization
             }
         });
 
@@ -89,20 +143,23 @@ router.post("/:id", protect, async (req, res) => {
             }
         ]);
 
-        // Broadcast messages to everyone in this chat session
+        // Broadcast messages through Socket.IO
         const io = req.app.get("io");
 
         if (io) {
-          const senderSocketId = req.body.socketId;
+            const senderSocketId = req.body.socketId;
 
-io.to(`session:${session._id}`)
-    .except(
-        typeof senderSocketId === "string" ? senderSocketId : ""
-    )
-    .emit("new-message", {
-        sessionId: session._id.toString(),
-        messages: savedMessages
-    });        }
+            io.to(`session:${session._id}`)
+                .except(
+                    typeof senderSocketId === "string"
+                        ? senderSocketId
+                        : ""
+                )
+                .emit("new-message", {
+                    sessionId: session._id.toString(),
+                    messages: savedMessages
+                });
+        }
 
         // Update conversation title
         if (session.title === "New Chat") {
@@ -113,10 +170,11 @@ io.to(`session:${session._id}`)
 
         await session.save();
 
-       res.json({
-    reply: answer,
-    messages: savedMessages
-});
+        res.json({
+            reply: answer,
+            messages: savedMessages
+        });
+
     } catch (error) {
         console.error("AI request failed:", error.message);
 

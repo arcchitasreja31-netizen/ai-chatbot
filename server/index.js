@@ -1,9 +1,10 @@
-
-require("dotenv").config();
+﻿require("dotenv").config();
 
 const express = require("express");
 const mongoose = require("mongoose");
 const cors = require("cors");
+const helmet = require("helmet");
+const rateLimit = require("express-rate-limit").rateLimit;
 const http = require("http");
 const jwt = require("jsonwebtoken");
 const { Server } = require("socket.io");
@@ -15,6 +16,57 @@ const server = http.createServer(app);
 
 const PORT = process.env.PORT || 5000;
 
+// Security headers
+app.use(helmet());
+
+// CORS
+app.use(cors({
+    origin: "http://localhost:3000",
+    methods: ["GET", "POST", "PUT", "DELETE"]
+}));
+
+// JSON body limit
+app.use(express.json({ limit: "1mb" }));
+
+// General API rate limiter
+const apiLimiter = rateLimit({
+    windowMs: 15 * 60 * 1000,
+    limit: 300,
+    standardHeaders: true,
+    legacyHeaders: false,
+    message: {
+        message: "Too many requests. Please try again later."
+    }
+});
+
+// Authentication rate limiter
+const authLimiter = rateLimit({
+    windowMs: 15 * 60 * 1000,
+    limit: 30,
+    standardHeaders: true,
+    legacyHeaders: false,
+    message: {
+        message: "Too many login or registration attempts. Please try again later."
+    }
+});
+
+// Health check
+app.get("/", (req, res) => {
+    res.send("AI Chat Bot Backend is running!");
+});
+
+// Apply API rate limiting
+app.use("/api", apiLimiter);
+
+// API routes
+app.use("/api/auth", authLimiter, require("./routes/auth"));
+app.use("/api/bots", require("./routes/bots"));
+app.use("/api/chats", require("./routes/chats"));
+app.use("/api/ai", require("./routes/ai"));
+app.use("/api/preferences", require("./routes/preferences"));
+app.use("/api/admin", require("./routes/admin"));
+
+// Socket.IO
 const io = new Server(server, {
     cors: {
         origin: "http://localhost:3000",
@@ -23,20 +75,6 @@ const io = new Server(server, {
 });
 
 app.set("io", io);
-
-app.use(cors({ origin: "http://localhost:3000" }));
-app.use(express.json());
-
-// Backend health check
-app.get("/", (req, res) => {
-    res.send("AI Chat Bot Backend is running!");
-});
-
-// API routes
-app.use("/api/auth", require("./routes/auth"));
-app.use("/api/bots", require("./routes/bots"));
-app.use("/api/chats", require("./routes/chats"));
-app.use("/api/ai", require("./routes/ai"));
 
 // Socket.IO authentication
 io.use((socket, next) => {
@@ -48,7 +86,9 @@ io.use((socket, next) => {
 
     try {
         const decoded = jwt.verify(token, process.env.JWT_SECRET);
+
         socket.userId = decoded.userId;
+
         next();
     } catch (error) {
         next(new Error("Invalid or expired token."));
@@ -59,10 +99,11 @@ io.use((socket, next) => {
 io.on("connection", (socket) => {
     console.log("Authenticated user connected:", socket.userId);
 
-    // Join an authenticated user's own chat session
     socket.on("join-session", async (sessionId) => {
         try {
-            if (typeof sessionId !== "string") return;
+            if (typeof sessionId !== "string") {
+                return;
+            }
 
             const session = await Session.findOne({
                 _id: sessionId,
@@ -82,7 +123,11 @@ io.on("connection", (socket) => {
 
         } catch (error) {
             console.error("Session join failed:", error.message);
-            socket.emit("session-error", "Could not join chat session.");
+
+            socket.emit(
+                "session-error",
+                "Could not join chat session."
+            );
         }
     });
 
@@ -91,7 +136,7 @@ io.on("connection", (socket) => {
     });
 });
 
-// MongoDB connection and server startup
+// MongoDB connection
 mongoose.connect(process.env.MONGODB_URI)
     .then(() => {
         console.log("MongoDB connected successfully!");
