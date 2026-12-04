@@ -473,3 +473,7 @@ body {
   scrollbar-color: #a58ae8 transparent;
 }
 
+
+/* PDF attachment layout */
+.composer { flex-wrap: wrap; }
+.composer-attachments { order: -1; }

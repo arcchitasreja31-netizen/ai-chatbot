@@ -59,6 +59,11 @@ export default function Home() {
   const [messages, setMessages] = useState([]);
   const [input, setInput] = useState("");
 
+  // PDF document upload
+  const [selectedPdf, setSelectedPdf] = useState(null);
+  const [uploadingPdf, setUploadingPdf] = useState(false);
+  const [documentStatus, setDocumentStatus] = useState("");
+
   const [loading, setLoading] = useState(false);
   const [busy, setBusy] = useState(false);
 
@@ -84,6 +89,7 @@ export default function Home() {
 
   const socketRef = useRef(null);
   const activeSessionRef = useRef(null);
+  const pdfInputRef = useRef(null);
 
   // Keep active session ID available to Socket.IO
   useEffect(() => {
@@ -389,6 +395,11 @@ export default function Home() {
     setSessions([]);
     setInput("");
 
+    setSelectedPdf(null);
+    setUploadingPdf(false);
+    setDocumentStatus("");
+    if (pdfInputRef.current) pdfInputRef.current.value = "";
+
     setShowSettings(false);
     setShowAdminDashboard(false);
     setAdminStats(null);
@@ -427,6 +438,11 @@ export default function Home() {
       setMessages([]);
       setInput("");
 
+      setSelectedPdf(null);
+      setUploadingPdf(false);
+      setDocumentStatus("");
+      if (pdfInputRef.current) pdfInputRef.current.value = "";
+
       await loadSessions();
 
     } catch (err) {
@@ -435,8 +451,7 @@ export default function Home() {
       setBusy(false);
     }
   }
-
-  // Open existing chat
+    // Open existing chat
   async function openChat(session) {
     setBusy(true);
     setError("");
@@ -464,10 +479,90 @@ export default function Home() {
       setMessages(data);
       setInput("");
 
+      setSelectedPdf(null);
+      setUploadingPdf(false);
+      setDocumentStatus("");
+
+      if (pdfInputRef.current) pdfInputRef.current.value = "";
+
     } catch (err) {
       setError(err.message);
     } finally {
       setBusy(false);
+    }
+  }
+
+  // PDF selection
+  function handlePdfSelection(e) {
+    const file = e.target.files?.[0];
+
+    if (!file) return;
+
+    if (
+      file.type !== "application/pdf" ||
+      !file.name.toLowerCase().endsWith(".pdf")
+    ) {
+      setDocumentStatus("Please select a valid PDF file.");
+      setSelectedPdf(null);
+      e.target.value = "";
+      return;
+    }
+
+    if (file.size > 5 * 1024 * 1024) {
+      setDocumentStatus("PDF size must be 5 MB or less.");
+      setSelectedPdf(null);
+      e.target.value = "";
+      return;
+    }
+
+    setSelectedPdf(file);
+    setDocumentStatus(`Selected: ${file.name}`);
+  }
+
+  // Upload PDF
+  async function handlePdfUpload() {
+    if (!activeSession?._id || !selectedPdf || !token || uploadingPdf) {
+      return;
+    }
+
+    setUploadingPdf(true);
+    setDocumentStatus("Uploading and processing PDF...");
+
+    try {
+      const formData = new FormData();
+      formData.append("pdf", selectedPdf);
+
+      const response = await fetch(
+        `${API}/api/documents/${activeSession._id}`,
+        {
+          method: "POST",
+          headers: {
+            Authorization: `Bearer ${token}`
+          },
+          body: formData
+        }
+      );
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(data.message || "PDF upload failed.");
+      }
+
+      setDocumentStatus(
+        `Successfully uploaded: ${data.document.fileName}`
+      );
+
+      setSelectedPdf(null);
+
+      if (pdfInputRef.current) {
+        pdfInputRef.current.value = "";
+      }
+
+    } catch (error) {
+      setDocumentStatus(error.message || "PDF upload failed.");
+    } finally {
+      setUploadingPdf(false);
     }
   }
 
@@ -581,6 +676,7 @@ export default function Home() {
       setLoadingAdminStats(false);
     }
   }
+
   // Filter chatbots
   const filteredBots = bots.filter(bot =>
     `${bot.name} ${bot.description} ${bot.slug}`
@@ -596,7 +692,7 @@ export default function Home() {
         <div className="auth-decoration decoration-two" />
 
         <section className="auth-card">
-          <div className="brand-mark">✳</div>
+          <div className="brand-mark">{"\u2726"}</div>
 
           <p className="eyebrow">YOUR PERSONAL AI UNIVERSE</p>
 
@@ -676,13 +772,13 @@ export default function Home() {
               {loading
                 ? "Please wait..."
                 : mode === "login"
-                  ? "Enter your workspace →"
-                  : "Create my account →"}
+                  ? "Enter your workspace ?"
+                  : "Create my account ?"}
             </button>
           </form>
 
           <p className="auth-footer">
-            Powered by Gemini AI · Built for curious minds
+            Powered by Gemini AI ? Built for curious minds
           </p>
         </section>
       </main>
@@ -697,7 +793,7 @@ export default function Home() {
       <aside className="sidebar">
 
         <div className="sidebar-brand">
-          <span>✳</span>
+          <span>{"\u{1F50D}"}</span>
 
           <div>
             MindSpace
@@ -707,14 +803,18 @@ export default function Home() {
 
         <button
           className="new-chat-button"
-          onClick={() => {
+          onClick={()=> {
             setActiveSession(null);
             activeSessionRef.current = null;
             setSelectedBot(null);
             setMessages([]);
+            setSelectedPdf(null);
+            setUploadingPdf(false);
+            setDocumentStatus("");
+            if (pdfInputRef.current) pdfInputRef.current.value = "";
           }}
         >
-          ＋ Explore chatbots
+          + Explore chatbots
         </button>
 
         <p className="side-heading">YOUR WORKSPACE</p>
@@ -728,16 +828,20 @@ export default function Home() {
             activeSessionRef.current = null;
             setSelectedBot(null);
             setMessages([]);
+            setSelectedPdf(null);
+            setUploadingPdf(false);
+            setDocumentStatus("");
+            if (pdfInputRef.current) pdfInputRef.current.value = "";
           }}
         >
-          ⌂ <span>Discover bots</span>
+          ? <span>Discover bots</span>
         </button>
 
         <button
           className="side-link"
           onClick={() => setShowSettings(true)}
         >
-          ⚙ <span>Personalization settings</span>
+          ? <span>Personalization settings</span>
         </button>
 
         {user?.role === "admin" && (
@@ -749,7 +853,7 @@ export default function Home() {
               loadAdminStats();
             }}
           >
-            📊 <span>Admin Dashboard</span>
+            {"\u{1F6E1}"} <span>Admin Dashboard</span>
           </button>
         )}
 
@@ -766,7 +870,7 @@ export default function Home() {
               }`}
               onClick={() => openChat(session)}
             >
-              <span>{icons[session.botId?.slug] || "🤖"}</span>
+              <span>{icons[session.botId?.slug] || "\u{1F916}"}</span>
 
               <span className="history-title">
                 {session.title || "New Chat"}
@@ -797,11 +901,10 @@ export default function Home() {
             onClick={logout}
             title="Log out"
           >
-            ↗
+            Logout
           </button>
         </div>
       </aside>
-
       {/* Main area */}
       <section className="main-area">
 
@@ -812,7 +915,7 @@ export default function Home() {
           </div>
 
           <div className="topbar-right">
-            ✦ Gemini AI
+            ? Gemini AI
             <span className="topbar-divider">|</span>
             15 specialist bots
           </div>
@@ -821,7 +924,7 @@ export default function Home() {
         {error && (
           <div className="global-error">
             {error}
-            <button onClick={() => setError("")}>×</button>
+            <button onClick={() => setError("")}>{"\u00D7"}</button>
           </div>
         )}
 
@@ -852,7 +955,7 @@ export default function Home() {
                   cursor: "pointer"
                 }}
               >
-                {loadingAdminStats ? "Refreshing..." : "↻ Refresh"}
+                {loadingAdminStats ? "Refreshing..." : "? Refresh"}
               </button>
             </div>
 
@@ -867,10 +970,10 @@ export default function Home() {
                   marginBottom: "30px"
                 }}>
                   {[
-                    ["Total registered users", adminStats.analytics.totalUsers, "👥"],
-                    ["Total conversations", adminStats.analytics.totalSessions, "💬"],
-                    ["Total messages", adminStats.analytics.totalMessages, "✉️"],
-                    ["Active bots", adminStats.analytics.activeBots, "🤖"]
+                    ["Total registered users", adminStats.analytics.totalUsers, "\u{1F465}"],
+                    ["Total conversations", adminStats.analytics.totalSessions, "\u{1F4AC}"],
+                    ["Total messages", adminStats.analytics.totalMessages, "\u{1F4E8}"],
+                    ["Active bots", adminStats.analytics.activeBots, "\u{1F916}"]
                   ].map(([label, value, icon]) => (
                     <div key={label} style={{
                       padding: "22px",
@@ -899,7 +1002,7 @@ export default function Home() {
                     borderRadius: "16px",
                     border: "1px solid var(--border-color, #e5e7eb)"
                   }}>
-                    <h3 style={{ marginBottom: "18px" }}>👥 Recent Users</h3>
+                    <h3 style={{ marginBottom: "18px" }}>{"\u{1F465}"} Recent Users</h3>
 
                     {adminStats.recentUsers.length ? (
                       adminStats.recentUsers.map(user => (
@@ -911,7 +1014,7 @@ export default function Home() {
                           <p style={{ fontSize: "13px", opacity: 0.7 }}>
                             {user.email}
                           </p>
-                          <small>{user.role} · {new Date(user.createdAt).toLocaleDateString()}</small>
+                          <small>{user.role} ? {new Date(user.createdAt).toLocaleDateString()}</small>
                         </div>
                       ))
                     ) : (
@@ -924,7 +1027,7 @@ export default function Home() {
                     borderRadius: "16px",
                     border: "1px solid var(--border-color, #e5e7eb)"
                   }}>
-                    <h3 style={{ marginBottom: "18px" }}>💬 Recent Conversations</h3>
+                    <h3 style={{ marginBottom: "18px" }}>{"\u{1F4AC}"} Recent Conversations</h3>
 
                     {adminStats.recentSessions.length ? (
                       adminStats.recentSessions.map(session => (
@@ -937,7 +1040,7 @@ export default function Home() {
                             User: {session.userId?.name || "Unknown"}
                           </p>
                           <small>
-                            Bot: {session.botId?.name || "Unknown"} · {new Date(session.createdAt).toLocaleDateString()}
+                            Bot: {session.botId?.name || "Unknown"} ? {new Date(session.createdAt).toLocaleDateString()}
                           </small>
                         </div>
                       ))
@@ -951,7 +1054,7 @@ export default function Home() {
                     borderRadius: "16px",
                     border: "1px solid var(--border-color, #e5e7eb)"
                   }}>
-                    <h3 style={{ marginBottom: "18px" }}>🤖 Most Used Bots</h3>
+                    <h3 style={{ marginBottom: "18px" }}>{"\u{1F916}"} Most Used Bots</h3>
 
                     {adminStats.mostUsedBots.length ? (
                       adminStats.mostUsedBots.map((bot, index) => (
@@ -988,7 +1091,7 @@ export default function Home() {
               <p>What would you like to explore today?</p>
 
               <div className="search-box">
-                <span>⌕</span>
+                <span>{"\u{1F50D}"}</span>
 
                 <input
                   value={search}
@@ -1017,10 +1120,10 @@ export default function Home() {
                 >
                   <div className="bot-card-top">
                     <span className="bot-icon">
-                      {icons[bot.slug] || "🤖"}
+                      {icons[bot.slug] || "\u{1F916}"}
                     </span>
 
-                    <span className="arrow-icon">↗</span>
+                    <span className="arrow-icon">{"\u2197"}</span>
                   </div>
 
                   <h3>{bot.name}</h3>
@@ -1029,7 +1132,7 @@ export default function Home() {
 
                   <div className="bot-card-bottom">
                     <span>AI SPECIALIST</span>
-                    <span>Start chatting →</span>
+                    <span>Start chatting ?</span>
                   </div>
                 </button>
               ))}
@@ -1057,12 +1160,12 @@ export default function Home() {
                   setMessages([]);
                 }}
               >
-                ← All bots
+                ? All bots
               </button>
 
               <div className="chat-bot-info">
                 <span className="chat-bot-icon">
-                  {icons[selectedBot.slug] || "🤖"}
+                  {icons[selectedBot.slug] || "\u{1F916}"}
                 </span>
 
                 <div>
@@ -1075,7 +1178,7 @@ export default function Home() {
                 className="new-conversation"
                 onClick={() => startChat(selectedBot)}
               >
-                ＋ New chat
+                + New chat
               </button>
             </div>
 
@@ -1083,7 +1186,7 @@ export default function Home() {
 
               {messages.length === 0 && (
                 <div className="chat-welcome">
-                  <span>{icons[selectedBot.slug] || "🤖"}</span>
+                  <span>{icons[selectedBot.slug] || "\u{1F916}"}</span>
 
                   <h2>Hi! I'm {selectedBot.name}.</h2>
 
@@ -1094,7 +1197,7 @@ export default function Home() {
                   </p>
 
                   <button onClick={() => setInput("How can you help me?")}>
-                    How can you help me? ↗
+                    How can you help me? ?
                   </button>
                 </div>
               )}
@@ -1108,7 +1211,7 @@ export default function Home() {
                 >
                   {message.role !== "user" && (
                     <span className="message-avatar">
-                      {icons[selectedBot.slug] || "🤖"}
+                      {icons[selectedBot.slug] || "\u{1F916}"}
                     </span>
                   )}
 
@@ -1140,6 +1243,70 @@ export default function Home() {
             </div>
 
             <form className="composer" onSubmit={sendMessage}>
+              <div
+                className="composer-attachments"
+                style={{
+                  flexBasis: "100%",
+                  display: "flex",
+                  alignItems: "center",
+                  flexWrap: "wrap",
+                  gap: "10px"
+                }}
+              >
+                <input
+                  ref={pdfInputRef}
+                  type="file"
+                  accept=".pdf,application/pdf"
+                  onChange={handlePdfSelection}
+                  style={{ display: "none" }}
+                />
+
+                <button
+                  type="button"
+                  onClick={() => pdfInputRef.current?.click()}
+                  disabled={uploadingPdf || busy}
+                  style={{
+                    width: "auto",
+                    height: "34px",
+                    padding: "0 12px",
+                    fontSize: "12px"
+                  }}
+                >
+                  {"\u{1F4CE}"} Attach PDF
+                </button>
+
+                {selectedPdf && (
+                  <>
+                    <span style={{ fontSize: "11px", color: "#66558b" }}>
+                      {selectedPdf.name}
+                    </span>
+
+                    <button
+                      type="button"
+                      onClick={handlePdfUpload}
+                      disabled={uploadingPdf || busy}
+                      style={{
+                        width: "auto",
+                        height: "34px",
+                        padding: "0 12px",
+                        fontSize: "12px"
+                      }}
+                    >
+                      {uploadingPdf ? "Uploading..." : "Upload PDF"}
+                    </button>
+                  </>
+                )}
+
+                {documentStatus && (
+                  <span
+                    role="status"
+                    style={{ fontSize: "11px", color: "#7656d8" }}
+                  >
+                    {documentStatus}
+                  </span>
+                )}
+              </div>
+
               <input
                 value={input}
                 onChange={e => setInput(e.target.value)}
@@ -1151,7 +1318,7 @@ export default function Home() {
                 type="submit"
                 disabled={busy || !input.trim()}
               >
-                ↑
+                ?
               </button>
 
               <p>AI can make mistakes. Check important information.</p>
@@ -1217,7 +1384,7 @@ export default function Home() {
                 </p>
 
                 <h2 style={{ fontSize: "25px", margin: 0 }}>
-                  ⚙ Personalization
+                  ? Personalization
                 </h2>
               </div>
 
@@ -1233,7 +1400,7 @@ export default function Home() {
                   fontSize: "20px"
                 }}
               >
-                ×
+                ?
               </button>
             </div>
 
@@ -1260,7 +1427,7 @@ export default function Home() {
                       marginBottom: "10px"
                     }}
                   >
-                    🌍 Preferred language
+                    {"\u{1F310}"} Preferred language
                   </label>
 
                   <select
@@ -1295,7 +1462,7 @@ export default function Home() {
                       marginBottom: "10px"
                     }}
                   >
-                    ✨ Response style
+                    ? Response style
                   </label>
 
                   <div
@@ -1309,22 +1476,22 @@ export default function Home() {
                       {
                         value: "Simple",
                         description: "Easy words and clear explanations",
-                        icon: "🌱"
+                        icon: "\u{1F4AC}"
                       },
                       {
                         value: "Detailed",
                         description: "In-depth explanations and examples",
-                        icon: "📖"
+                        icon: "\u{1F4AC}"
                       },
                       {
                         value: "Professional",
                         description: "Formal and structured responses",
-                        icon: "💼"
+                        icon: "\u{1F4AC}"
                       },
                       {
                         value: "Friendly",
                         description: "Casual and conversational responses",
-                        icon: "😊"
+                        icon: "\u{1F4AC}"
                       }
                     ].map(style => (
                       <button
@@ -1376,7 +1543,7 @@ export default function Home() {
                       marginBottom: "8px"
                     }}
                   >
-                    🎯 Your interests
+                    {"\u{1F3AF}"} Your interests
                   </label>
 
                   <p
@@ -1422,7 +1589,7 @@ export default function Home() {
                             cursor: "pointer"
                           }}
                         >
-                          {selected ? "✓ " : "+ "}
+                          {selected ? "? " : "+ "}
                           {interest}
                         </button>
                       );
@@ -1482,7 +1649,7 @@ export default function Home() {
                   >
                     {savingPreferences
                       ? "Saving..."
-                      : "Save preferences →"}
+                      : "Save preferences ?"}
                   </button>
                 </div>
               </>
@@ -1493,6 +1660,5 @@ export default function Home() {
     </main>
   );
 }
-
 
 

@@ -1,4 +1,4 @@
-﻿require("dotenv").config();
+require("dotenv").config();
 
 const express = require("express");
 const mongoose = require("mongoose");
@@ -63,6 +63,7 @@ app.use("/api/auth", authLimiter, require("./routes/auth"));
 app.use("/api/bots", require("./routes/bots"));
 app.use("/api/chats", require("./routes/chats"));
 app.use("/api/ai", require("./routes/ai"));
+app.use("/api/documents", require("./routes/documents"));
 app.use("/api/preferences", require("./routes/preferences"));
 app.use("/api/admin", require("./routes/admin"));
 
@@ -148,3 +149,4 @@ mongoose.connect(process.env.MONGODB_URI)
     .catch((error) => {
         console.error("MongoDB connection failed:", error.message);
     });
+
