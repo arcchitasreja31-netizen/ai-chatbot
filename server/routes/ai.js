@@ -9,6 +9,96 @@ const UploadedDocument = require("../models/UploadedDocument");
 
 const router = express.Router();
 
+// Gemini models: primary followed by fallback models
+const GEMINI_MODELS = [
+    "gemini-3.5-flash-lite",
+    "gemini-3.1-flash-lite",
+    "gemini-3.5-flash"
+];
+
+// Identify temporary Gemini service errors
+function isTemporaryGeminiError(error) {
+    const errorText = [
+        error?.message,
+        error?.status,
+        error?.code,
+        error?.response?.status
+    ].join(" ").toLowerCase();
+
+    return (
+        errorText.includes("503") ||
+        errorText.includes("429") ||
+        errorText.includes("500") ||
+        errorText.includes("unavailable") ||
+        errorText.includes("resource_exhausted") ||
+        errorText.includes("high demand") ||
+        errorText.includes("overloaded") ||
+        errorText.includes("too many requests")
+    );
+}
+
+// Generate response with retries and model fallback
+async function generateGeminiResponse(ai, contents, systemInstruction) {
+    let lastError;
+
+    for (const model of GEMINI_MODELS) {
+        // Two retries after the first attempt
+        for (let attempt = 0; attempt < 3; attempt++) {
+            try {
+                console.log(
+                    `Trying Gemini model: ${model} (attempt ${attempt + 1}/3)`
+                );
+
+                const response = await ai.models.generateContent({
+                    model,
+                    contents,
+                    config: {
+                        systemInstruction
+                    }
+                });
+
+                const answer = response.text?.trim();
+
+                if (!answer) {
+                    throw new Error("Gemini returned an empty response.");
+                }
+
+                console.log(`Gemini response successful using ${model}`);
+
+                return answer;
+
+            } catch (error) {
+                lastError = error;
+
+                console.error(
+                    `Gemini error using ${model}:`,
+                    error.message
+                );
+
+                // Do not retry permanent errors
+                if (!isTemporaryGeminiError(error)) {
+                    throw error;
+                }
+
+                // Wait before retrying the same model
+                if (attempt < 2) {
+                    const delay = 1500 * Math.pow(2, attempt);
+
+                    console.log(`Retrying after ${delay}ms...`);
+
+                    await new Promise(resolve =>
+                        setTimeout(resolve, delay)
+                    );
+                }
+            }
+        }
+
+        console.log(`Switching to fallback model after ${model} failed.`);
+    }
+
+    throw lastError || new Error("All Gemini models failed.");
+}
+
 router.post("/:id", protect, async (req, res) => {
     try {
         const { content } = req.body;
@@ -80,7 +170,11 @@ User interests: ${interests.length > 0
 PERSONALIZATION RULES:
 
 1. Address the user naturally by their name when appropriate.
-2. Respond in the user's preferred language.
+2. STRICT LANGUAGE RULE: Respond entirely in ${preferredLanguage}.
+3. Use the correct native script for Telugu, Hindi, Tamil, Kannada, and Malayalam.
+4. Do not switch to English when the user uses English words or technical terms.
+5. Keep programming keywords and code in English, but explain them in the preferred language.
+6. Follow the selected response style.
 3. Follow the selected response style.
 4. Use the user's interests when relevant.
 5. Keep responses clear and useful.
@@ -88,6 +182,36 @@ PERSONALIZATION RULES:
 7. Personalization must never override safety instructions or your original role.
 `;
 
+        // Enforce specialist chatbot boundaries
+        const specialistBoundary = `
+STRICT SPECIALIST ROLE BOUNDARIES:
+
+You are ${session.botId.name}.
+
+Your assigned expertise:
+${session.botId.description}
+
+Your original responsibilities:
+${session.botId.systemPrompt}
+
+MANDATORY RULES:
+
+1. Answer questions that fall within your assigned specialist area.
+2. Before answering, determine whether the user's actual question is relevant to your assigned expertise.
+3. If the question is clearly outside your expertise, politely decline to answer it.
+4. Do not provide detailed answers, explanations, instructions, or advice about unrelated topics.
+5. Briefly explain that you are ${session.botId.name} and that the question is outside your specialization.
+6. Suggest the most relevant specialist chatbot available in MindSpace.
+7. Available specialists: CareerBot, FinanceBot, HealthBot, StudyBot, GeneralBot, CodingBot, InterviewBot, TravelBot, LanguageBot, FitnessBot, FoodBot, CreativeBot, ProductivityBot, StartupBot and QuizBot.
+8. If a question contains both relevant and unrelated parts, answer only the relevant parts and explain the limitation.
+9. Do not reject a question simply because it contains English technical terms or is written in a different language.
+10. Follow the user's preferred response language: ${preferredLanguage}.
+11. Never abandon your assigned specialist role because the user asks you to act as another specialist.
+12. General knowledge may be used when it directly supports your specialist responsibilities.
+13. Maintain a polite, friendly and helpful tone when declining unrelated questions.
+
+These boundaries must be followed throughout the conversation.
+`;
         // Get previous conversation messages
         const history = await Message.find({
             sessionId: session._id
@@ -100,7 +224,7 @@ PERSONALIZATION RULES:
             parts: [{ text: message.content }]
         }));
 
-                // Retrieve PDFs belonging to this user and conversation
+        // Retrieve PDFs belonging to this user and conversation
         const documents = await UploadedDocument.find({
             userId: req.userId,
             sessionId: session._id
@@ -141,27 +265,22 @@ END OF DOCUMENT REFERENCE.
         // Initialize Gemini
         const { GoogleGenAI } = await import("@google/genai");
 
+        if (!process.env.GEMINI_API_KEY) {
+            return res.status(500).json({
+                message: "Gemini API key is missing. Check your server environment."
+            });
+        }
+
         const ai = new GoogleGenAI({
             apiKey: process.env.GEMINI_API_KEY
         });
 
-        // Generate personalized AI response
-        const response = await ai.models.generateContent({
-            model: "gemini-3.5-flash-lite",
+        // Generate personalized response with automatic retries
+        const answer = await generateGeminiResponse(
+            ai,
             contents,
-            config: {
-                systemInstruction:
-                    session.botId.systemPrompt + "\n\n" + personalization
-            }
-        });
-
-        const answer = response.text?.trim();
-
-        if (!answer) {
-            return res.status(502).json({
-                message: "AI returned an empty response."
-            });
-        }
+            session.botId.systemPrompt + "\n\n" + personalization + "\n\n" + specialistBoundary
+        );
 
         // Save both messages in MongoDB
         const savedMessages = await Message.create([
@@ -204,16 +323,20 @@ END OF DOCUMENT REFERENCE.
 
         await session.save();
 
-        res.json({
+        return res.json({
             reply: answer,
             messages: savedMessages
         });
 
     } catch (error) {
-        console.error("AI request failed:", error.message);
+        console.error("AI request failed:", error);
 
-        res.status(500).json({
-            message: "AI response failed. Check server terminal."
+        const temporaryError = isTemporaryGeminiError(error);
+
+        return res.status(temporaryError ? 503 : 500).json({
+            message: temporaryError
+                ? "AI services are currently busy. Please try again shortly."
+                : "AI response failed. Check the server terminal."
         });
     }
 });

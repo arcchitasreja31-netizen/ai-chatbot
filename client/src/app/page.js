@@ -1,9 +1,9 @@
-﻿"use client";
+"use client";
 
 import { useEffect, useState, useRef } from "react";
 import { io } from "socket.io-client";
 
-const API = "http://localhost:5000";
+const API = process.env.NEXT_PUBLIC_API_URL || "http://localhost:5000";
 
 const icons = {
   career: "💼",
@@ -63,6 +63,9 @@ export default function Home() {
   const [selectedPdf, setSelectedPdf] = useState(null);
   const [uploadingPdf, setUploadingPdf] = useState(false);
   const [documentStatus, setDocumentStatus] = useState("");
+  const [isListening, setIsListening] = useState(false);
+  const [speakingMessage, setSpeakingMessage] = useState(null);
+  const [voiceMode, setVoiceMode] = useState(false);
 
   const [loading, setLoading] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -90,6 +93,9 @@ export default function Home() {
   const socketRef = useRef(null);
   const activeSessionRef = useRef(null);
   const pdfInputRef = useRef(null);
+  const recognitionRef = useRef(null);
+  const voiceModeRef = useRef(false);
+  const busyRef = useRef(false);
 
   // Keep active session ID available to Socket.IO
   useEffect(() => {
@@ -566,13 +572,157 @@ export default function Home() {
     }
   }
 
+  // Get speech language from user preferences
+function getSpeechLanguageCode(language) {
+  const languageCodes = {
+    English: "en-IN",
+    Telugu: "te-IN",
+    Hindi: "hi-IN",
+    Tamil: "ta-IN",
+    Kannada: "kn-IN",
+    Malayalam: "ml-IN"
+  };
+
+  return languageCodes[language] || "en-IN";
+}
+// Start voice input
+  function startVoiceInput() {
+    const SpeechRecognition =
+      window.SpeechRecognition || window.webkitSpeechRecognition;
+
+    if (!SpeechRecognition) {
+      setError("Voice input is not supported in this browser. Please use Google Chrome.");
+      return;
+    }
+
+    try {
+      recognitionRef.current?.stop();
+
+      const recognition = new SpeechRecognition();
+
+      recognition.lang = getSpeechLanguageCode(preferences.preferredLanguage);
+      recognition.continuous = false;
+      recognition.interimResults = false;
+
+      recognition.onstart = () => {
+        setIsListening(true);
+        setError("");
+      };
+
+      recognition.onresult = (event) => {
+        const transcript = event.results[0][0].transcript.trim();
+
+        if (!transcript) return;
+
+        if (voiceModeRef.current) {
+          sendMessage(null, transcript);
+        } else {
+          setInput(previous =>
+            previous ? `${previous} ${transcript}` : transcript
+          );
+        }
+      };
+
+      recognition.onerror = (event) => {
+        setError(
+          event.error === "not-allowed"
+            ? "Microphone permission denied. Please allow microphone access."
+            : "Voice recognition failed. Please try again."
+        );
+      };
+
+      recognition.onend = () => {
+        setIsListening(false);
+      };
+
+      recognitionRef.current = recognition;
+      recognition.start();
+
+    } catch (error) {
+      setIsListening(false);
+      setError("Could not start microphone. Please try again.");
+    }
+  }
+
+  function startVoiceMode() {
+  voiceModeRef.current = true;
+  setVoiceMode(true);
+  startVoiceInput();
+}
+
+function stopVoiceMode() {
+  voiceModeRef.current = false;
+  setVoiceMode(false);
+  stopVoiceInput();
+  stopSpeaking();
+}
+// Stop voice input
+  function stopVoiceInput() {
+    recognitionRef.current?.stop();
+    setIsListening(false);
+  }
+
+  // Resume listening after the AI finishes speaking
+  function resumeVoiceMode() {
+    if (!voiceModeRef.current) return;
+
+    if (busyRef.current) {
+      setTimeout(resumeVoiceMode, 300);
+      return;
+    }
+
+    setTimeout(() => {
+      if (voiceModeRef.current && !busyRef.current) {
+        startVoiceInput();
+      }
+    }, 500);
+  }
+  // Read an AI response aloud
+  function speakMessage(message, index) {
+    if (!window.speechSynthesis) {
+      setError("Voice playback is not supported in this browser.");
+      return;
+    }
+
+    if (speakingMessage === index) {
+      window.speechSynthesis.cancel();
+      setSpeakingMessage(null);
+      return;
+    }
+
+    window.speechSynthesis.cancel();
+
+    const utterance = new SpeechSynthesisUtterance(message);
+
+    utterance.lang = getSpeechLanguageCode(preferences.preferredLanguage);
+    utterance.rate = 1;
+    utterance.pitch = 1;
+
+    utterance.onstart = () => setSpeakingMessage(index);
+    utterance.onend = () => {
+      setSpeakingMessage(null);
+
+      if (voiceModeRef.current) {
+        resumeVoiceMode();
+      }
+    };
+    utterance.onerror = () => setSpeakingMessage(null);
+
+    window.speechSynthesis.speak(utterance);
+  }
+
+  // Stop AI voice playback
+  function stopSpeaking() {
+    window.speechSynthesis?.cancel();
+    setSpeakingMessage(null);
+  }
   // Send message to AI
-  async function sendMessage(e) {
-    e.preventDefault();
+  async function sendMessage(e, voiceText = null) {
+    e?.preventDefault();
 
-    if (!input.trim() || !activeSession || busy) return;
-
-    const content = input.trim();
+    const content = (voiceText ?? input).trim();
+    if (!content || !activeSession || busy || busyRef.current) return;
+    busyRef.current = true;
     const sessionId = activeSession._id;
 
     setInput("");
@@ -633,6 +783,15 @@ export default function Home() {
         ];
       });
 
+      // Automatically speak the AI response
+      const assistantText =
+        data.messages?.find(message => message.role === "assistant")?.content
+        || data.reply;
+
+      if (assistantText) {
+        speakMessage(assistantText, messages.length + 1);
+      }
+
       await loadSessions();
 
     } catch (err) {
@@ -646,6 +805,7 @@ export default function Home() {
         }
       ]);
     } finally {
+      busyRef.current = false;
       setBusy(false);
     }
   }
@@ -778,7 +938,7 @@ export default function Home() {
           </form>
 
           <p className="auth-footer">
-            Powered by Gemini AI ? Built for curious minds
+            Powered by Gemini AI · Built for curious minds
           </p>
         </section>
       </main>
@@ -834,14 +994,14 @@ export default function Home() {
             if (pdfInputRef.current) pdfInputRef.current.value = "";
           }}
         >
-          ? <span>Discover bots</span>
+          {"\u{1F50E}"} <span>Discover bots</span>
         </button>
 
         <button
           className="side-link"
           onClick={() => setShowSettings(true)}
         >
-          ? <span>Personalization settings</span>
+          {"\u{2699}\u{FE0F}"} <span>Personalization settings</span>
         </button>
 
         {user?.role === "admin" && (
@@ -915,7 +1075,7 @@ export default function Home() {
           </div>
 
           <div className="topbar-right">
-            ? Gemini AI
+            {"\u{2728}"} Gemini AI
             <span className="topbar-divider">|</span>
             15 specialist bots
           </div>
@@ -955,7 +1115,7 @@ export default function Home() {
                   cursor: "pointer"
                 }}
               >
-                {loadingAdminStats ? "Refreshing..." : "? Refresh"}
+                {loadingAdminStats ? "Refreshing..." : "🔄 Refresh"}
               </button>
             </div>
 
@@ -1132,7 +1292,7 @@ export default function Home() {
 
                   <div className="bot-card-bottom">
                     <span>AI SPECIALIST</span>
-                    <span>Start chatting ?</span>
+                    <span>Start chatting {"\u{27A1}"}</span>
                   </div>
                 </button>
               ))}
@@ -1160,7 +1320,7 @@ export default function Home() {
                   setMessages([]);
                 }}
               >
-                ? All bots
+                {"\u{2B05}\u{FE0F}"} All bots
               </button>
 
               <div className="chat-bot-info">
@@ -1197,7 +1357,7 @@ export default function Home() {
                   </p>
 
                   <button onClick={() => setInput("How can you help me?")}>
-                    How can you help me? ?
+                    How can you help me?
                   </button>
                 </div>
               )}
@@ -1227,6 +1387,22 @@ export default function Home() {
                     </small>
 
                     <p>{message.content}</p>
+                    {message.role !== "user" && (
+                      <button
+                        type="button"
+                        onClick={() => speakMessage(message.content, index)}
+                        style={{
+                          width: "auto",
+                          height: "32px",
+                          padding: "0 10px",
+                          marginTop: "8px",
+                          fontSize: "13px"
+                        }}
+                        title={speakingMessage === index ? "Stop speaking" : "Read aloud"}
+                      >
+                        {speakingMessage === index ? "⏹️ Stop" : "🔊 Listen"}
+                      </button>
+                    )}
                   </div>
                 </div>
               ))}
@@ -1315,10 +1491,40 @@ export default function Home() {
               />
 
               <button
+                type="button"
+                onClick={isListening ? stopVoiceInput : startVoiceInput}
+                disabled={busy}
+                title={isListening ? "Stop recording" : "Speak your message"}
+                style={{
+                  width: "48px",
+                  minWidth: "48px",
+                  height: "44px"
+                }}
+              >
+                {isListening ? "⏹️" : "🎤"}
+              </button>
+
+              <button
+                type="button"
+                onClick={voiceMode ? stopVoiceMode : startVoiceMode}
+                disabled={busy}
+                title={voiceMode ? "Turn off Voice Mode" : "Start hands-free Voice Mode"}
+                style={{
+                  width: "auto",
+                  minWidth: "105px",
+                  height: "44px",
+                  padding: "0 10px",
+                  fontSize: "12px"
+                }}
+              >
+                {voiceMode ? "🔴 Voice On" : "🎙️ Voice Mode"}
+              </button>
+
+              <button
                 type="submit"
                 disabled={busy || !input.trim()}
               >
-                ?
+                ➤
               </button>
 
               <p>AI can make mistakes. Check important information.</p>
@@ -1384,7 +1590,7 @@ export default function Home() {
                 </p>
 
                 <h2 style={{ fontSize: "25px", margin: 0 }}>
-                  ? Personalization
+                  {"\u{2699}\u{FE0F}"} Personalization
                 </h2>
               </div>
 
@@ -1462,7 +1668,7 @@ export default function Home() {
                       marginBottom: "10px"
                     }}
                   >
-                    ? Response style
+                    {"\u{1F4AC}"} Response style
                   </label>
 
                   <div
@@ -1589,7 +1795,7 @@ export default function Home() {
                             cursor: "pointer"
                           }}
                         >
-                          {selected ? "? " : "+ "}
+                          {selected ? "\u2713 " : "+ "}
                           {interest}
                         </button>
                       );
@@ -1649,7 +1855,7 @@ export default function Home() {
                   >
                     {savingPreferences
                       ? "Saving..."
-                      : "Save preferences ?"}
+                      : "Save preferences ✓"}
                   </button>
                 </div>
               </>
@@ -1660,5 +1866,3 @@ export default function Home() {
     </main>
   );
 }
-
-
